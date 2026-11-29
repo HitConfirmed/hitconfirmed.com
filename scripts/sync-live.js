@@ -814,8 +814,26 @@ async function getActiveTournaments() {
 // it) — separated from the fetch loop below so it's testable with a mocked
 // `set` payload the same way processTournamentEvents takes pre-fetched
 // `events` rather than calling startgg() itself.
-async function reconcileOneStaleMarket(m, set) {
-  if (!set) return 'skipped'; // set no longer exists on start.gg - leave it, don't guess
+async function reconcileOneStaleMarket(m, set, { eventStillExists = false } = {}) {
+  if (!set) {
+    // start.gg returns set: null for an id it no longer has. On its own that
+    // is too weak to act on, so leave it - unless the caller has confirmed the
+    // set's EVENT is still on start.gg, which means the bracket was reset or
+    // regenerated and this set id is gone for good. An open/closed market on
+    // such a set can never settle, holds the tournament in Happening Now
+    // forever (no updatedAt, so the 7-day abandoned rule never fires), and
+    // fillBracketSlot's stillActive guard blocks both players from every later
+    // set. Real case: World Warrior 2026 - Japan 5's Top 8 was regenerated;
+    // the old Winners Semi-Final (inaba vs backn) stayed open, so their new
+    // Winners Semi-Final was never created and the Winners Final, Losers
+    // Quarter-Final and Grand Final stayed stuck pending with a TBD slot.
+    if (eventStillExists && (m.state === 'open' || m.state === 'closed')) {
+      await lm.voidMarket(m.id);
+      console.log(`[reconcile-stale] voided market ${m.id} (set ${m.startgg_set_id}, "${m.round_text}") - set deleted from start.gg, event still exists`);
+      return 'voided';
+    }
+    return 'skipped';
+  }
   const e0 = set.slots?.[0]?.entrant;
   const e1 = set.slots?.[1]?.entrant;
   const p1s = scoreOf(set.slots?.[0]);
@@ -879,7 +897,8 @@ function isAbandonedSet(set, now = Date.now()) {
 
 async function reconcileStaleMarkets() {
   const stale = await db.allAsync(
-    `SELECT id, state, tournament_id, game_id, startgg_set_id, player1_id, player2_id, round_text, round_int, phase_group_id
+    `SELECT id, state, tournament_id, game_id, startgg_set_id, player1_id, player2_id, round_text, round_int, phase_group_id,
+            startgg_event_id
      FROM set_markets
      WHERE state IN ('open','closed','pending')
        AND startgg_set_id GLOB '[0-9]*'` // excludes preview_*/manual-* synthetic ids
@@ -894,7 +913,13 @@ async function reconcileStaleMarkets() {
          } }`,
         {}
       );
-      const result = await reconcileOneStaleMarket(m, data.set);
+      let eventStillExists = false;
+      if (!data.set && (m.state === 'open' || m.state === 'closed') && /^[0-9]+$/.test(String(m.startgg_event_id || ''))) {
+        await sleep(REQ_DELAY_MS);
+        const ev = await startgg(`query { event(id: ${m.startgg_event_id}) { id } }`, {});
+        eventStillExists = !!ev?.event?.id;
+      }
+      const result = await reconcileOneStaleMarket(m, data.set, { eventStillExists });
       stats[result]++;
     } catch (err) {
       stats.errors++;
