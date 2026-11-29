@@ -179,6 +179,27 @@ test('skips (never guesses) when start.gg no longer has the set at all', async (
   assert.equal(market.state, 'open');
 });
 
+// Real production case: World Warrior 2026 - Japan 5. The Top 8 was
+// regenerated, start.gg deleted the old Winners Semi-Final set id, and its
+// open market sat forever - blocking both players from every later set.
+test('voids (and refunds) an open market whose set was deleted while its event still exists', async () => {
+  const { marketId, tournamentId, gameId, p1, p2 } = await seedMarket({ state: 'open' });
+  await db.runAsync(`INSERT INTO users (id, balance_cents) VALUES (1, 0)`);
+  await db.runAsync(`INSERT INTO set_bets (user_id, market_id, picked_player_id, amount_cents, locked_odds) VALUES (1, ?, ?, 300, 2.0)`, [marketId, p1]);
+  const m = { id: marketId, state: 'open', tournament_id: tournamentId, game_id: gameId, startgg_set_id: '104770041', player1_id: p1, player2_id: p2, round_text: 'Winners Semi-Final' };
+  assert.equal(await sync.reconcileOneStaleMarket(m, null, { eventStillExists: true }), 'voided');
+  assert.equal((await db.getAsync('SELECT state FROM set_markets WHERE id = ?', [marketId])).state, 'void');
+  assert.equal((await db.getAsync('SELECT state FROM set_bets WHERE market_id = ?', [marketId])).state, 'refunded');
+  assert.equal((await db.getAsync('SELECT balance_cents FROM users WHERE id = 1')).balance_cents, 300);
+});
+
+test('leaves a pending market alone when its set was deleted', async () => {
+  const { marketId, p1, p2 } = await seedMarket({ state: 'pending' });
+  const m = { id: marketId, state: 'pending', startgg_set_id: '104770041', player1_id: p1, player2_id: p2, round_text: 'Winners Semi-Final' };
+  assert.equal(await sync.reconcileOneStaleMarket(m, null, { eventStillExists: true }), 'skipped');
+  assert.equal((await db.getAsync('SELECT state FROM set_markets WHERE id = ?', [marketId])).state, 'pending');
+});
+
 // Real production case: Saltmine League - World Warrior 2026 - Europe West
 // Finals. The Grand Final Reset sat "in progress" 1-1 on start.gg for 13 days
 // (TO never reported it), so the closed market kept the whole tournament in
