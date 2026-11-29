@@ -500,3 +500,44 @@ test('processTournamentEvents settles a completed set even when one of its playe
   const p4m = await db.getAsync(`SELECT state FROM set_markets WHERE startgg_set_id = 'p4-wsf'`);
   assert.equal(p4m.state, 'open', 'the other game\'s market is untouched');
 });
+
+test('processTournamentEvents seats a player whose leftover open market is in a DIFFERENT event for the same game', async () => {
+  // Real case, SNK World Championship 2026: the [LCQ] SAMURAI SHODOWN Winners
+  // Final (K2 vs Rance) was never played once both qualifiers were known. Its
+  // open market made the stillActive guard refuse to seat K2 in the
+  // completed [Finals] SAMURAI SHODOWN Losers Quarter-Final.
+  const sam = (await db.runAsync(`INSERT INTO games (name, startgg_id) VALUES ('SAMURAI SHODOWN', 'g-sam')`)).lastID;
+  const k2 = (await db.runAsync(`INSERT INTO players (name, startgg_id) VALUES ('K2', 'e-k2')`)).lastID;
+  const rance = (await db.runAsync(`INSERT INTO players (name, startgg_id) VALUES ('Rance', 'e-rance')`)).lastID;
+  await db.runAsync(
+    `INSERT INTO set_markets (tournament_id, game_id, startgg_set_id, round_text, player1_id, player2_id, state, startgg_event_id)
+     VALUES (1, ?, 'lcq-wf', 'Winners Final', ?, ?, 'open', 'ev-lcq')`,
+    [sam, k2, rance]
+  );
+
+  await sync.processTournamentEvents({ id: 1 }, [{
+    id: 'ev-finals', name: '[Finals] SAMURAI SHODOWN', videogame: { id: 'g-sam', name: 'SAMURAI SHODOWN' },
+    sets: { nodes: [{
+      id: 'fin-lqf', state: 3, fullRoundText: 'Losers Quarter-Final', round: -3, winnerId: 'e-hito',
+      slots: [
+        { entrant: { id: 'e-hito', name: 'Hitokiri', seeds: [{ seedNum: 2 }] }, standing: { stats: { score: { value: 2 } } } },
+        { entrant: { id: 'e-k2', name: 'K2', seeds: [{ seedNum: 5 }] }, standing: { stats: { score: { value: 0 } } } },
+      ],
+    }] },
+  }]);
+
+  const fin = await db.getAsync(`SELECT * FROM set_markets WHERE startgg_set_id = 'fin-lqf'`);
+  assert.equal(fin.player2_id, k2, 'K2 must be seated in the Finals set despite the open LCQ market');
+  assert.equal(fin.state, 'settled');
+
+  // Within the SAME event the guard still holds.
+  await sync.processTournamentEvents({ id: 1 }, [{
+    id: 'ev-lcq', name: '[LCQ] SAMURAI SHODOWN', videogame: { id: 'g-sam', name: 'SAMURAI SHODOWN' },
+    sets: { nodes: [{
+      id: 'lcq-gf', state: 1, fullRoundText: 'Grand Final', round: 4,
+      slots: [{ entrant: { id: 'e-k2', name: 'K2', seeds: [{ seedNum: 1 }] } }, { entrant: null }],
+    }] },
+  }]);
+  const gf = await db.getAsync(`SELECT * FROM set_markets WHERE startgg_set_id = 'lcq-gf'`);
+  assert.ok(!gf, 'K2 is not advanced within the LCQ while their LCQ Winners Final is still open');
+});

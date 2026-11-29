@@ -200,12 +200,21 @@ async function fillBracketSlot({
   // Astral Finish 2026: Azor DC's open Persona 4 Arena Ultimax Winners
   // Semi-Final blocked every Virtua Fighter 5 set they played (completed on
   // start.gg) from ever being filled/settled, leaving them stuck 'pending'.
+  //
+  // Also scoped to the start.gg event when both sides know it: a player's
+  // leftover market in a DIFFERENT event for the same game is a different
+  // bracket. Real case: SNK World Championship 2026 - the [LCQ] SAMURAI
+  // SHODOWN Winners Final (K2) was never played once the 2 qualifiers were
+  // known, and its open market kept K2 and NICEBALL out of their completed
+  // [Finals] SAMURAI SHODOWN sets, leaving them pending with a TBD slot.
+  const eventId = startggEventId != null ? String(startggEventId) : null;
   const stillActive = await db.getAsync(
     `SELECT id FROM set_markets
      WHERE tournament_id = ? AND game_id = ? AND state IN ('open', 'closed')
        AND (player1_id = ? OR player2_id = ?)
-       AND startgg_set_id != ?`,
-    [tournamentId, gameId, playerId, playerId, startggSetId]
+       AND startgg_set_id != ?
+       AND (? IS NULL OR startgg_event_id IS NULL OR startgg_event_id = ?)`,
+    [tournamentId, gameId, playerId, playerId, startggSetId, eventId, eventId]
   );
   if (stillActive) return;
 
