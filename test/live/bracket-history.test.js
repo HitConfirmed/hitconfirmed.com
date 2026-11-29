@@ -291,3 +291,18 @@ test('two ordinary brackets for one game: only the one with the most entrants is
   const tie = [{ id: 9, name: 'A', videogame: mk1 }, { id: 5, name: 'B', videogame: mk1 }];
   assert.deepEqual(tie.filter((e) => syncLive.isTrackedEvent(e, tie)).map((e) => e.id), [5]);
 });
+
+test('a last chance qualifier never outranks the event it feeds, even with more entrants', () => {
+  // Real case: SNK World Championship 2026 - each LCQ had 3-4x the entrants
+  // of its [Finals] event, so the finals were never tracked at all.
+  const ff = { id: 73221 }, kof = { id: 36963 }, sam = { id: 3 };
+  const evs = [
+    { id: 1705661, name: '[LCQ] FATAL FURY: City of the Wolves', numEntrants: 118, videogame: ff },
+    { id: 1705746, name: '[LCQ] The King of Fighters XV', numEntrants: 94, videogame: kof },
+    { id: 1758031, name: '[Finals] FATAL FURY: City of the Wolves', numEntrants: 34, videogame: ff },
+    { id: 1758032, name: '[Finals] The King of Fighters XV', numEntrants: 37, videogame: kof },
+    { id: 1705687, name: 'SAMURAI SHODOWN Last Chance Qualifier', numEntrants: 61, videogame: sam }, // only event for its game
+  ];
+  const tracked = evs.filter((e) => syncLive.isTrackedEvent(e, evs)).map((e) => e.id);
+  assert.deepEqual(tracked, [1758031, 1758032, 1705687]);
+});

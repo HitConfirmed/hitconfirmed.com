@@ -215,12 +215,24 @@ function isSecondaryTeamEvent(ev, allEvents) {
 // 8-player invitational Top 8) - would merge into one (tournament, game)
 // bracket like a side event does. Only the biggest one by entrants is
 // tracked; ties go to the lowest event id so the choice is stable.
+//
+// A last chance qualifier never beats the event it qualifies into, however
+// many entrants it has: it is usually the BIGGER bracket. Real case: SNK
+// World Championship 2026 ran "[LCQ] FATAL FURY: City of the Wolves" (118)
+// next to "[Finals] FATAL FURY: City of the Wolves" (34), and likewise for
+// KOF XV and SAMURAI SHODOWN - the site tracked the three LCQs and never
+// showed the World Championship finals themselves.
 const entrants = (e) => Number(e?.numEntrants) || 0;
+const isLastChanceQualifier = (name) => /\blcq\b|last[\s-]*chance/i.test(name || '');
 function isSmallerDuplicateEvent(ev, allEvents) {
   const vg = ev?.videogame?.id;
-  return (allEvents || []).some((o) => o !== ev && o.videogame?.id === vg
-    && !isSideEvent(o.name) && !isSecondaryTeamEvent(o, allEvents)
-    && (entrants(o) > entrants(ev) || (entrants(o) === entrants(ev) && Number(o.id) < Number(ev.id))));
+  const evLcq = isLastChanceQualifier(ev?.name);
+  return (allEvents || []).some((o) => {
+    if (o === ev || o.videogame?.id !== vg || isSideEvent(o.name) || isSecondaryTeamEvent(o, allEvents)) return false;
+    const oLcq = isLastChanceQualifier(o.name);
+    if (oLcq !== evLcq) return evLcq; // the non-LCQ event wins
+    return entrants(o) > entrants(ev) || (entrants(o) === entrants(ev) && Number(o.id) < Number(ev.id));
+  });
 }
 
 // The one event per game that the live poller follows.
