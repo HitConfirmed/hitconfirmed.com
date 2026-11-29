@@ -194,23 +194,28 @@ test('rejects non-raster logos (an SVG served from our origin could run script)'
 // brackets - placeholders were only ever adopted when the series happened to
 // be in BRANDS AND start.gg's fuzzy name search returned it (it never returns
 // "Capcom Cup 13"). The daily sync must look each placeholder up itself.
+// Placeholder lookups only consider events up to 14 days past their start,
+// so placeholder fixtures use dates relative to today (fixed dates made these
+// tests fail once the calendar passed them). day(-3) = three days ago.
+const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+
 test('finds the start.gg page of a Liquipedia placeholder outside BRANDS (by slug or name), rejecting look-alikes', async () => {
   await run();
   await db.runAsync(`INSERT INTO tournaments (name, date, city, country, liquipedia_page) VALUES
-    ('Astral Finish 2026', '2026-11-13', 'Zapopan', '', 'Astral Finish 2026'),
-    ('SNK World Championship 2026 Finals', '2026-11-28', 'Stockholm', '', 'SNK World Championship 2026 Finals')`);
+    ('Astral Finish 2026', '${day(-3)}', 'Zapopan', '', 'Astral Finish 2026'),
+    ('SNK World Championship 2026 Finals', '${day(1)}', 'Stockholm', '', 'SNK World Championship 2026 Finals')`);
   const at = (d) => Date.parse(d) / 1000;
   const calls = [];
   const query = async (q, v) => {
     calls.push(v);
-    if (v.slug === 'astral-finish-2026') return { tournament: { id: 1, name: 'Astral Finish 2026', slug: 'tournament/astral-finish-2026', startAt: at('2026-11-13T16:00:00Z') } };
+    if (v.slug === 'astral-finish-2026') return { tournament: { id: 1, name: 'Astral Finish 2026', slug: 'tournament/astral-finish-2026', startAt: at(`${day(-3)}T16:00:00Z`) } };
     if (v.slug === 'capcom-cup-13') return { tournament: { id: 2, name: 'Capcom Cup 13', slug: 'tournament/capcom-cup-13', startAt: at('2027-03-10T05:00:00Z') } };
     // Same slug, different (older) event: wrong date - must not be adopted.
     if (v.slug === 'tekken-world-tour-finals-2026') return { tournament: { id: 3, name: 'Tekken World Tour Finals 2026', slug: 'tournament/tekken-world-tour-finals-2026', startAt: at('2026-01-20T00:00:00Z') } };
     if (v.name === 'SNK World Championship 2026 Finals') {
       return { tournaments: { nodes: [
-        { id: 4, name: 'Red Dirt Rumble 11/29/2026', slug: 'tournament/red-dirt-rumble', startAt: at('2026-11-29T00:00:00Z') },
-        { id: 5, name: 'SNK World Championship 2026', slug: 'tournament/snk-world-championship-2026-2', startAt: at('2026-11-27T11:00:00Z') },
+        { id: 4, name: 'Red Dirt Rumble 11/29/2026', slug: 'tournament/red-dirt-rumble', startAt: at(`${day(2)}T00:00:00Z`) },
+        { id: 5, name: 'SNK World Championship 2026', slug: 'tournament/snk-world-championship-2026-2', startAt: at(`${day(0)}T11:00:00Z`) },
       ] } };
     }
     if (v.slug) return { tournament: null };
@@ -226,16 +231,16 @@ test('finds the start.gg page of a Liquipedia placeholder outside BRANDS (by slu
 
 test('placeholder lookup picks the main event over same-dates companion pages', async () => {
   await db.runAsync(`INSERT INTO tournaments (name, date, city, country, liquipedia_page) VALUES
-    ('Holiday Matsuri 2026', '2026-12-18', 'Orlando, FL', '', 'Holiday Matsuri 2026')`);
+    ('Holiday Matsuri 2026', '${day(20)}', 'Orlando, FL', '', 'Holiday Matsuri 2026')`);
   const at = (d) => Date.parse(d) / 1000;
   const query = async (q, v) => {
     if (v.slug) return { tournament: null }; // force the name-search path
     if (v.name === 'Holiday Matsuri 2026') {
       return { tournaments: { nodes: [
         // Listed first by start.gg, same dates, passes the name check - must lose.
-        { id: 7, name: 'Holiday Matsuri 2026 Side Events', slug: 'tournament/holiday-matsuri-2026-side-events', startAt: at('2026-12-18T15:00:00Z') },
-        { id: 8, name: 'Pre-Holiday Matsuri 2026', slug: 'tournament/pre-holiday-matsuri-2026', startAt: at('2026-12-17T23:00:00Z') },
-        { id: 9, name: 'Holiday Matsuri 2026', slug: 'tournament/holiday-matsuri-2026-main', startAt: at('2026-12-18T15:00:00Z') },
+        { id: 7, name: 'Holiday Matsuri 2026 Side Events', slug: 'tournament/holiday-matsuri-2026-side-events', startAt: at(`${day(20)}T15:00:00Z`) },
+        { id: 8, name: 'Pre-Holiday Matsuri 2026', slug: 'tournament/pre-holiday-matsuri-2026', startAt: at(`${day(19)}T23:00:00Z`) },
+        { id: 9, name: 'Holiday Matsuri 2026', slug: 'tournament/holiday-matsuri-2026-main', startAt: at(`${day(20)}T15:00:00Z`) },
       ] } };
     }
     return { tournaments: { nodes: [] } };
@@ -278,15 +283,15 @@ test('placeholder lookup rejects an online start.gg page for an in-person Liquip
 // countdown card despite 5 live start.gg events.
 test('placeholder name search pages past start.gg page 1', async () => {
   await db.runAsync(`INSERT INTO tournaments (name, date, city, country, liquipedia_page) VALUES
-    ('SNK World Championship 2026 Finals', '2026-11-28', 'Stockholm', '', 'SNK World Championship 2026 Finals')`);
+    ('SNK World Championship 2026 Finals', '${day(1)}', 'Stockholm', '', 'SNK World Championship 2026 Finals')`);
   const at = (d) => Date.parse(d) / 1000;
-  const filler = (n, off) => Array.from({ length: n }, (_, i) => ({ id: 100 + off + i, name: `Weekly Local #${off + i}`, slug: `tournament/weekly-local-${off + i}`, startAt: at('2026-11-28T18:00:00Z') }));
+  const filler = (n, off) => Array.from({ length: n }, (_, i) => ({ id: 100 + off + i, name: `Weekly Local #${off + i}`, slug: `tournament/weekly-local-${off + i}`, startAt: at(`${day(1)}T18:00:00Z`) }));
   const pages = [];
   const query = async (q, v) => {
     if (v.slug) return { tournament: null };
     pages.push(v.page);
     if (v.page === 2) return { tournaments: { nodes: [...filler(17, 25),
-      { id: 5, name: 'SNK World Championship 2026', slug: 'tournament/snk-world-championship-2026-2', startAt: at('2026-11-27T11:00:00Z'), isOnline: false },
+      { id: 5, name: 'SNK World Championship 2026', slug: 'tournament/snk-world-championship-2026-2', startAt: at(`${day(0)}T11:00:00Z`), isOnline: false },
       ...filler(7, 43)] } };
     if (v.page === 3) return { tournaments: { nodes: filler(1, 50) } };
     return { tournaments: { nodes: filler(25, 0) } };
