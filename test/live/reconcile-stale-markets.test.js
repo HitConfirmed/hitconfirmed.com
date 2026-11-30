@@ -245,3 +245,41 @@ test('never auto-voids a pending (never started) market, however old', async () 
   assert.equal(await sync.reconcileOneStaleMarket(m, abandonedSet(30, 1)), 'skipped');
   assert.equal((await db.getAsync('SELECT state FROM set_markets WHERE id = ?', [marketId])).state, 'pending');
 });
+
+// Real case: SNK World Championship 2026 ended on Nov 29 (tournament COMPLETED
+// on start.gg), but 5 [LCQ] sets were never played and their events never
+// closed, so their open markets kept it in Happening Now for days.
+const unplayedSet = (tournamentState, endAt = Math.floor(Date.now() / 1000) - 3600) => ({
+  state: 1, winnerId: null, updatedAt: Math.floor(Date.now() / 1000) - 3 * 86400,
+  event: { tournament: { state: tournamentState, endAt } },
+  slots: [
+    { entrant: { id: 'e-a', name: 'Madkof', participants: [] }, standing: null },
+    { entrant: { id: 'e-b', name: 'SCORE', participants: [] }, standing: null },
+  ],
+});
+
+test('voids (and refunds) an open market on a never-played set once its tournament is completed', async () => {
+  const { marketId, tournamentId, gameId, p1, p2 } = await seedMarket({ state: 'open' });
+  await db.runAsync(`INSERT INTO users (id, balance_cents) VALUES (1, 0)`);
+  await db.runAsync(`INSERT INTO set_bets (user_id, market_id, picked_player_id, amount_cents, locked_odds) VALUES (1, ?, ?, 300, 2.0)`, [marketId, p1]);
+  const m = { id: marketId, state: 'open', tournament_id: tournamentId, game_id: gameId, startgg_set_id: '104770041', player1_id: p1, player2_id: p2, round_text: 'Grand Final' };
+  assert.equal(await sync.reconcileOneStaleMarket(m, unplayedSet(3)), 'voided');
+  assert.equal((await db.getAsync('SELECT state FROM set_markets WHERE id = ?', [marketId])).state, 'void');
+  assert.equal((await db.getAsync('SELECT balance_cents FROM users WHERE id = 1')).balance_cents, 300);
+});
+
+test('keeps a never-played set open while its tournament is still running', async () => {
+  const { marketId, tournamentId, gameId, p1, p2 } = await seedMarket({ state: 'open' });
+  const m = { id: marketId, state: 'open', tournament_id: tournamentId, game_id: gameId, startgg_set_id: '104770041', player1_id: p1, player2_id: p2, round_text: 'Grand Final' };
+  assert.equal(await sync.reconcileOneStaleMarket(m, unplayedSet(2)), 'skipped');
+  assert.equal(await sync.reconcileOneStaleMarket(m, unplayedSet(3, Math.floor(Date.now() / 1000) + 3600)), 'skipped');
+  assert.equal((await db.getAsync('SELECT state FROM set_markets WHERE id = ?', [marketId])).state, 'open');
+});
+
+test('voids a pending (TBD) market on a never-played set once its tournament is completed', async () => {
+  const { marketId, tournamentId, gameId, p1 } = await seedMarket({ state: 'pending', p2Id: 0 });
+  const m = { id: marketId, state: 'pending', tournament_id: tournamentId, game_id: gameId, startgg_set_id: '104770041', player1_id: p1, player2_id: 0, round_text: 'Losers Semi-Final' };
+  const set = { ...unplayedSet(3), slots: [unplayedSet(3).slots[0], { entrant: null, standing: null }] };
+  assert.equal(await sync.reconcileOneStaleMarket(m, set), 'voided');
+  assert.equal((await db.getAsync('SELECT state FROM set_markets WHERE id = ?', [marketId])).state, 'void');
+});
