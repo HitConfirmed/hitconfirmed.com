@@ -305,6 +305,33 @@ function pickTopSeeds(ev, n) {
   return nodes;
 }
 
+async function removeCompanionTournament(t) {
+  const row = await db.getAsync('SELECT id, name FROM tournaments WHERE startgg_id = ?', [t.id]);
+  if (!row) return false;
+  for (const tbl of ['bets', 'parlay_legs', 'set_markets', 'bracket_history']) {
+    let used = null;
+    try {
+      used = await db.getAsync(`SELECT 1 AS x FROM ${tbl} WHERE tournament_id = ? LIMIT 1`, [row.id]);
+    } catch (err) {
+      if (!/no such table/i.test(err.message)) throw err;
+    }
+    if (used) {
+      console.log(`[sync-upcoming] "${row.name}" looks like a companion page but has ${tbl} rows - left in place`);
+      return false;
+    }
+  }
+  for (const tbl of ['players_games_tournaments', 'tournament_games', 'tournament_logos']) {
+    try {
+      await db.runAsync(`DELETE FROM ${tbl} WHERE tournament_id = ?`, [row.id]);
+    } catch (err) {
+      if (!/no such table/i.test(err.message)) throw err;
+    }
+  }
+  await db.runAsync('DELETE FROM tournaments WHERE id = ?', [row.id]);
+  console.log(`[sync-upcoming] removed companion page "${row.name}" (id ${row.id})`);
+  return true;
+}
+
 async function processTournament(slug, args) {
   const ids = args.trackedIds || GAME_IDS;
   if (args.trackedIds && !args.dryRun) await linkPendingGames(slug, ids);
@@ -315,6 +342,17 @@ async function processTournament(slug, args) {
   // Events on a tracked game. numEntrants is often null for majors more than a
   // few weeks out (registration data hasn't populated), so DON'T gate the
   // tournament's existence on it — only its futures (priced below) need counts.
+  // A companion page (side tourneys, pending approval, ...) is never a major.
+  // The brand search skips them now, but a row added before that filter
+  // existed is still revisited here every day by findTrackedUpcomingSlugs and
+  // would stay listed forever. Real case: "Evo Singapore 2027 Side Tourneys by
+  // Rocket Punch (pending approval)" (prod tournament 384). Remove it unless
+  // something real hangs off it.
+  if (COMPANION_PAGE.test(t.name || '')) {
+    if (!args.dryRun) await removeCompanionTournament(t);
+    return { events: 0, players: 0, recorded: false };
+  }
+
   const trackedEvents = (t.events || []).filter((ev) => ev.videogame && ids.map(Number).includes(Number(ev.videogame.id)));
   if (trackedEvents.length === 0) return { events: 0, players: 0, recorded: false };
 

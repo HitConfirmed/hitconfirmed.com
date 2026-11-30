@@ -889,6 +889,19 @@ async function reconcileOneStaleMarket(m, set, { eventStillExists = false } = {}
   // (refunds every pick) so the tournament can finish. Only open/closed
   // markets - a 'pending' set was never started, and the poller's own
   // STALE_PENDING_DAYS cutoff already stops it holding a tournament open.
+  // Never-played set in a tournament start.gg already calls COMPLETED: it
+  // will not be played. Real case: SNK World Championship 2026 ended on Nov 29,
+  // but 5 [LCQ] sets nobody needed once the qualifiers were known stayed
+  // "not started" in events the organizer never closed. Their open markets
+  // kept the whole tournament in Happening Now until the 7-day rule below.
+  // Pending markets too: the one TBD Losers Semi-Final there would otherwise
+  // hold it live for STALE_PENDING_DAYS. The tournament is over, so nothing
+  // can still fill the slot.
+  if (['open', 'closed', 'pending'].includes(m.state) && isUnplayedInFinishedTournament(set)) {
+    await lm.voidMarket(m.id);
+    console.log(`[reconcile-stale] voided market ${m.id} (set ${m.startgg_set_id}, "${m.round_text}") - never played, tournament completed on start.gg`);
+    return 'voided';
+  }
   if ((m.state === 'open' || m.state === 'closed') && isAbandonedSet(set)) {
     await lm.voidMarket(m.id);
     console.log(`[reconcile-stale] voided abandoned market ${m.id} (set ${m.startgg_set_id}, "${m.round_text}") - no start.gg update in ${ABANDONED_SET_DAYS}+ days`);
@@ -899,6 +912,13 @@ async function reconcileOneStaleMarket(m, set, { eventStillExists = false } = {}
     return 'closed';
   }
   return 'skipped'; // still genuinely unresolved on start.gg's own side - nothing to do yet
+}
+
+// start.gg tournament state 3 = COMPLETED; set state 1 = not started.
+function isUnplayedInFinishedTournament(set, now = Date.now()) {
+  const t = set?.event?.tournament;
+  if (set?.state !== 1 || Number(t?.state) !== 3) return false;
+  return !t.endAt || Number(t.endAt) * 1000 < now; // belt and braces: its end time has passed too
 }
 
 const ABANDONED_SET_DAYS = 7;
@@ -921,6 +941,7 @@ async function reconcileStaleMarkets() {
       const data = await startgg(
         `query { set(id: ${m.startgg_set_id}) {
            state winnerId updatedAt
+           event { tournament { state endAt } }
            slots { entrant { id name participants { images { type url } player { id } } } standing { stats { score { value } } } }
          } }`,
         {}
