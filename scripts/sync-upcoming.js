@@ -47,8 +47,11 @@ const { processTournament: recordPastResults } = require('./backfill-results');
 // Tracked fighting games (start.gg videogame ids). Original backfill set + the
 // remaining Evo 2026 games (2XKO, BlazBlue CF, Invincible Vs., Vampire Savior,
 // Rivals II, UNI2, VF5) so their futures populate.
+// start.gg has two "Virtua Fighter 5 R.E.V.O. World Stage" videogames: 114237
+// (EVO Japan 2027) and 115184 (Frosty Faustings XIX). Track both; upsertGame
+// matches by name so they share one games row.
 const GAME_IDS = [43868, 49783, 33945, 48599, 1386, 1, 36963, 287, 48548, 73221,
-  64423, 37, 108058, 582, 53945, 50203, 114237];
+  64423, 37, 108058, 582, 53945, 50203, 114237, 115184];
 
 // Curated major brands: { search } is the start.gg name query; { re } must
 // match the tournament name to qualify. Anchored at the start (after an
