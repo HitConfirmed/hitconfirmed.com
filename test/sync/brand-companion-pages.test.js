@@ -23,3 +23,23 @@ test('brand search skips side-tourney / pending-approval companion pages but kee
   const seen = await findBrandTournaments('q', 0, 1, [1], fake);
   assert.deepStrictEqual([...seen.keys()], ['tournament/evo-singapore-2027']);
 });
+
+// Real case (2026-12-11 tournament reality check): "Frosty Faustings Vampire
+// Savior 3on3 Teams", a separate start.gg page for a team side event (its one
+// event had 0 entrants), passed /^frosty\s+faustings\b/ and was listed as a
+// major of its own beside Frosty Faustings XIX 2027, which already runs the
+// Vampire Savior singles bracket.
+test('brand search skips team-format side-event pages (3on3, 2v2, 5 vs 5)', async () => {
+  const fake = async (_query, { name }) => ({
+    tournaments: {
+      nodes: name === 'Frosty Faustings' ? [
+        { slug: 'tournament/frosty-faustings-xix-2027', name: 'Frosty Faustings XIX 2027' },
+        { slug: 'tournament/frosty-faustings-vampire-savior-3on3-teams', name: 'Frosty Faustings Vampire Savior 3on3 Teams' },
+        { slug: 'tournament/frosty-faustings-2v2', name: 'Frosty Faustings 2v2 Waseda' },
+        { slug: 'tournament/frosty-faustings-5-vs-5', name: 'Frosty Faustings 5 vs 5 Crew Battle' },
+      ] : [],
+    },
+  });
+  const seen = await findBrandTournaments('q', 0, 1, [1], fake);
+  assert.deepStrictEqual([...seen.keys()], ['tournament/frosty-faustings-xix-2027']);
+});
