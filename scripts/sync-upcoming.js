@@ -565,7 +565,10 @@ async function findBrandTournaments(query, after, before, ids = GAME_IDS, gqlFn 
 // accept only the same event (sameEventName) starting within 3 days.
 const PLACEHOLDER_MATCH_DAYS = 3;
 const NAME_SEARCH_MAX_PAGES = 5;
-const COMPANION_PAGE = /\b(side[\s-]?(events?|tourneys?|tournaments?|brackets?)|community tournaments?|pending approval|pre-?locals?|amateur|redemption)\b|^pre[\s-]/i;
+// Team-format pages ("3on3 Teams", "2v2", "5 vs 5") are side events too. Real
+// case: "Frosty Faustings Vampire Savior 3on3 Teams" (0 entrants) was listed
+// as its own major beside Frosty Faustings XIX 2027.
+const COMPANION_PAGE = /\b(side[\s-]?(events?|tourneys?|tournaments?|brackets?)|community tournaments?|pending approval|pre-?locals?|amateur|redemption|\d+\s*(on|v|vs)\s*\d+)\b|^pre[\s-]/i;
 const TOURNAMENT_BY_SLUG = `
 query BySlug($slug: String!) { tournament(slug: $slug) { id name slug startAt isOnline } }`;
 const NAME_NEAR_DATE = `
