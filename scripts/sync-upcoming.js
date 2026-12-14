@@ -95,8 +95,10 @@ const BRANDS = [
   // Street Fighter 6 Capcom Pro Tour 2026 qualifiers. "World Warrior" is a
   // distinctive phrase, so match it anywhere in the name (region/edition vary:
   // "World Warrior 2026 - US-Canada East #3", etc.); paginated below since there
-  // are ~90 globally. Esports World Cup is a Premier major.
-  { search: 'World Warrior',           re: /world\s+warrior/i },
+  // are ~90 globally. Esports World Cup is a Premier major. Word-bounded on
+  // both sides: "DSL: The World Warriors 4" (an online Smash Ultimate weekly)
+  // matched the unbounded pattern and was listed as a major (2026-12-14).
+  { search: 'World Warrior',           re: /\bworld\s+warrior\b/i },
   { search: 'Esports World Cup',       re: /esports\s+world\s+cup/i },
   // Annual Italian major (Napoli/Torino), consistently "Only The Best <year>"
   // for 3 straight editions (2024-2026) - confirmed a gap, not a bug: it was

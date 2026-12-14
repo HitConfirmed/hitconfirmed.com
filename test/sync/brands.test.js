@@ -84,6 +84,14 @@ test('DreamHack matches real editions', () => {
 test('World Warrior matches anywhere in the name (region/edition varies)', () => {
   assertMatches('World Warrior', 'World Warrior 2026 - US Midwest 3');
   assertMatches('World Warrior', 'BR Kumite - World Warrior 2026 - Brazil 3');
+  assertMatches('World Warrior', 'Set & Reset - World Warrior 2026 - France & Monaco - Final');
+});
+
+// Real case (2026-12-14 tournament reality check): "DSL: The World Warriors 4",
+// a 23-entrant online Smash Ultimate weekly, passed the unbounded
+// /world\s+warrior/ and was listed on the Tournaments page as a major.
+test('World Warrior rejects names that only contain "World Warriors"', () => {
+  assertRejects('World Warrior', 'DSL: The World Warriors 4');
 });
 
 test('Esports World Cup matches anywhere in the name', () => {
