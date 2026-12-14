@@ -43,3 +43,22 @@ test('brand search skips team-format side-event pages (3on3, 2v2, 5 vs 5)', asyn
   const seen = await findBrandTournaments('q', 0, 1, [1], fake);
   assert.deepStrictEqual([...seen.keys()], ['tournament/frosty-faustings-xix-2027']);
 });
+
+// Real case (2026-12-14 tournament reality check): "Evo Singapore 2027 BYOC
+// BBCF" (2 entrants) and "EVO Singapore 2027 BYOC SoulCalibur VI" (0 entrants,
+// its one event titled "Side Tourney") are separate bring-your-own-console
+// side-event pages. Both passed /^evo\b/ and were listed as majors of their
+// own beside Evo Singapore 2027.
+test('brand search skips BYOC side-event pages', async () => {
+  const fake = async (_query, { name }) => ({
+    tournaments: {
+      nodes: name === 'Evo' ? [
+        { slug: 'tournament/evo-singapore-2027', name: 'Evo Singapore 2027' },
+        { slug: 'tournament/evo-singapore-2027-byoc-bbcf', name: 'Evo Singapore 2027 BYOC BBCF' },
+        { slug: 'tournament/evo-singapore-2027-byoc-soulcalibur-vi', name: 'EVO Singapore 2027 BYOC SoulCalibur VI' },
+      ] : [],
+    },
+  });
+  const seen = await findBrandTournaments('q', 0, 1, [1], fake);
+  assert.deepStrictEqual([...seen.keys()], ['tournament/evo-singapore-2027']);
+});
