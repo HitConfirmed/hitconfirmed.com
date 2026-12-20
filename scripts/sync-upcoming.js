@@ -22,6 +22,7 @@ const { startgg, EVENTS_LIMIT } = require('../startggClient');
 const { fieldProbabilities } = require('../liveOdds');
 const { applyFuturesMetaSchema, upsertEntrantCount, upsertTournamentGame } = require('../futuresMeta');
 const { findOrCreatePlayerId } = require('./lib/players');
+const { isTrackedEvent } = require('./sync-live');
 const { findMatchingTournament, findGameIdByName, sameEventName } = require('./sync-liquipedia-upcoming');
 
 const FIELD_PLAYER_NAME = 'The Field';
@@ -408,7 +409,14 @@ async function processTournament(slug, args) {
   let eventCount = 0;
   let playerCount = 0;
 
+  // Futures come from ONE event per game: the same main event the live poller
+  // follows. Several events on one game used to each overwrite the game's
+  // seeds and entrant count in turn, so whichever came last won. Real case:
+  // FATE'S CROSSING IN BRIDGE CITY (Jan 2027) lists "SOULCALIBUR VI [PS4]"
+  // (77 entrants) and the side bracket "SLIPOUT FT1" (1 entrant); the site
+  // showed 1 entrant and futures with a single seed plus The Field.
   for (const ev of trackedEvents) {
+    if (!isTrackedEvent(ev, trackedEvents)) continue;
     if ((ev.numEntrants || 0) <= 0) continue; // no entrant data yet -> countdown only
     const seedNodes = pickTopSeeds(ev, args.top);
     if (seedNodes.length === 0) continue;
