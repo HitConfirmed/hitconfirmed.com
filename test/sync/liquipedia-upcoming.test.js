@@ -300,3 +300,27 @@ test('placeholder name search pages past start.gg page 1', async () => {
   assert.ok(found.has('tournament/snk-world-championship-2026-2'));
   assert.deepEqual(pages, [1, 2], 'stops paging once the event is found');
 });
+
+// Real case (Dec 2026): Liquipedia renamed "Tekken World Tour Finals 2026" to
+// "Tekken World Tour 2026 Finals" (and listed its LCQ next to it). The old
+// placeholder was never removed, so the site showed the same event twice.
+test('removes a not-yet-started placeholder Liquipedia no longer lists (renamed page)', async () => {
+  await run();
+  const renamed = () => fixture().replace('Tekken World Tour Finals 2026', 'Tekken World Tour 2026 Finals');
+  const runRenamed = (fetchPage = async () => renamed()) => lq.syncLiquipediaUpcoming({
+    fetchPage, fetchImage: async () => PNG, gapMs: 0, imageGapMs: 0, today: '2026-11-13',
+  });
+  // A failed tier fetch must not be read as "everything was dropped".
+  await runRenamed(async (p) => { if (p === 'Tier_2_Tournaments') throw new Error('Rate Limited'); return renamed(); });
+  assert.ok(await db.getAsync(`SELECT 1 FROM tournaments WHERE liquipedia_page = 'Tekken World Tour Finals 2026'`));
+
+  await runRenamed();
+  const tekken = await db.allAsync(`SELECT name FROM tournaments WHERE name LIKE 'Tekken World Tour%' ORDER BY name`);
+  assert.deepEqual(tekken, [{ name: 'Tekken World Tour 2026 Finals' }]);
+  // Started placeholders stay listed on purpose: once "today" is past
+  // France-Monaco's Dec 13 start it is no longer an upcoming Liquipedia
+  // event, but its row must be kept.
+  await lq.syncLiquipediaUpcoming({ fetchPage: async () => renamed(), fetchImage: async () => PNG, gapMs: 0, imageGapMs: 0, today: '2026-12-14' });
+  assert.ok(await db.getAsync(`SELECT 1 FROM tournaments WHERE liquipedia_page = 'CPT 2026 World Warrior: France-Monaco Regional Final'`));
+  assert.ok(await db.getAsync(`SELECT 1 FROM tournaments WHERE liquipedia_page = 'Tekken World Tour 2026 Finals'`));
+});

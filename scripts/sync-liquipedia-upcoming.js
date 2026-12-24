@@ -275,22 +275,77 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const IMAGE_GAP_MS = 2000;
 
+// A not-yet-started placeholder whose Liquipedia name is no longer listed.
+// The upsert key is the Liquipedia display name, so when Liquipedia RENAMES
+// an event's page the new name becomes a second placeholder and the old row
+// was never removed (real case, Dec 2026: "Tekken World Tour Finals 2026"
+// became "Tekken World Tour 2026 Finals", and the site showed both cards).
+// The same applies to an event Liquipedia drops (cancelled, moved below
+// Tier 2). Already-started placeholders are left alone: they stay listed for
+// a few days past their start on purpose (see liveMarkets.getUpcoming).
+async function removeUnlistedPlaceholders(listedNames, today) {
+  const rows = await db.allAsync(
+    `SELECT id, name, liquipedia_page FROM tournaments
+     WHERE liquipedia_page IS NOT NULL AND startgg_id IS NULL AND date(date) > ?`,
+    [today]
+  );
+  let removed = 0;
+  for (const row of rows) {
+    if (listedNames.has(row.liquipedia_page)) continue;
+    let used = false;
+    for (const tbl of ['bets', 'parlay_legs', 'set_markets', 'bracket_history', 'players_games_tournaments']) {
+      try {
+        if (await db.getAsync(`SELECT 1 AS x FROM ${tbl} WHERE tournament_id = ? LIMIT 1`, [row.id])) used = true;
+      } catch (err) {
+        if (!/no such table/i.test(err.message)) throw err;
+      }
+      if (used) break;
+    }
+    if (used) {
+      console.log(`[liquipedia-upcoming] "${row.name}" is no longer on Liquipedia but has references - left in place`);
+      continue;
+    }
+    for (const tbl of ['tournament_games', 'tournament_logos']) {
+      try {
+        await db.runAsync(`DELETE FROM ${tbl} WHERE tournament_id = ?`, [row.id]);
+      } catch (err) {
+        if (!/no such table/i.test(err.message)) throw err;
+      }
+    }
+    await db.runAsync('DELETE FROM tournaments WHERE id = ?', [row.id]);
+    removed++;
+    console.log(`[liquipedia-upcoming] "${row.liquipedia_page}" is no longer listed on Liquipedia - removed placeholder id ${row.id}`);
+  }
+  return removed;
+}
+
 async function syncLiquipediaUpcoming({ fetchPage = fetchPageHtml, fetchImage = fetchLiquipediaImage, gapMs = PARSE_GAP_MS, imageGapMs = IMAGE_GAP_MS, today } = {}) {
   await applyFuturesMetaSchema();
   const pacedFetchImage = async (url) => { try { return await fetchImage(url); } finally { await sleep(imageGapMs); } };
   const rows = [];
+  let allPagesRead = true;
   for (let i = 0; i < TIER_PAGES.length; i++) {
     if (i) await sleep(gapMs);
     try {
-      rows.push(...parseTierPage(await fetchPage(TIER_PAGES[i])));
+      const pageRows = parseTierPage(await fetchPage(TIER_PAGES[i]));
+      if (!pageRows.length) allPagesRead = false;
+      rows.push(...pageRows);
     } catch (err) {
+      allPagesRead = false;
       console.error(`[liquipedia-upcoming] ${TIER_PAGES[i]} fetch/parse failed: ${err.message}`);
     }
   }
   const events = upcomingEvents(rows, today);
-  const stats = { events: events.length, upserted: 0, exists: 0 };
+  const stats = { events: events.length, upserted: 0, exists: 0, removed: 0 };
   for (const ev of events) stats[await upsertPlaceholder(ev, pacedFetchImage)]++;
-  console.log(`[liquipedia-upcoming] ${stats.events} announced event(s): ${stats.upserted} placeholder(s) upserted, ${stats.exists} already tracked`);
+  // Only prune when every tier page came back with rows: a failed or
+  // rate-limited fetch must not look like "every event was dropped".
+  if (allPagesRead) {
+    stats.removed = await removeUnlistedPlaceholders(
+      new Set(events.map((e) => e.name)), today || new Date().toISOString().slice(0, 10)
+    );
+  }
+  console.log(`[liquipedia-upcoming] ${stats.events} announced event(s): ${stats.upserted} placeholder(s) upserted, ${stats.exists} already tracked, ${stats.removed} unlisted removed`);
   return stats;
 }
 
